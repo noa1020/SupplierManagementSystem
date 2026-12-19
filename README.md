@@ -75,6 +75,10 @@ One screen: a table of orders, a status filter and paging. It handles loading, e
 
 When the filter changes, the previous request is cancelled and its late response is ignored, so it can't overwrite the newer results.
 
+## Part 4 — Code review and incident
+
+The answers are in [`part4_backend/answers.md`](part4_backend/answers.md).
+
 ## Use of AI
 
 I wrote this with Claude as a coding assistant. To check its output I:
