@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / front-end
+node_modules/
+dist/
+build/
+
+# .NET
+bin/
+obj/
+
+# Secrets & local config
+.env
+.env.*
+appsettings.*.local.json
+
+# IDE / OS
+.vs/
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
