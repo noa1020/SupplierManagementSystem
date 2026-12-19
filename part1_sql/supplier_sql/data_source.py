@@ -1,13 +1,9 @@
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from .models import Dataset, Order, Supplier
-
-
-class DataSource(Protocol):
-    def read(self) -> Dataset: ...
 
 
 class JsonDataSource:

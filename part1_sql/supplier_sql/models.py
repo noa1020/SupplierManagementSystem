@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -17,7 +16,7 @@ class Order:
     status: str
     order_date: str
     due_date: str
-    delivered_date: Optional[str]
+    delivered_date: str | None
 
 
 @dataclass(frozen=True)

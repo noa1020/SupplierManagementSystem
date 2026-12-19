@@ -8,7 +8,6 @@ from . import config
 
 @dataclass(frozen=True)
 class QueryDefinition:
-    key: str
     title: str
     sql_file: Path
     params: Mapping[str, Any] = field(default_factory=dict)
@@ -36,7 +35,6 @@ class QueryExecutor:
 
 
 SUPPLIER_ORDER_TOTALS = QueryDefinition(
-    key="supplier_order_totals",
     title="Order count and total amount per supplier (2026, excluding cancelled)",
     sql_file=config.QUERIES_DIR / "01_supplier_order_totals.sql",
     params={
@@ -46,7 +44,6 @@ SUPPLIER_ORDER_TOTALS = QueryDefinition(
 )
 
 SUPPLIERS_WITH_LATE_ORDERS = QueryDefinition(
-    key="suppliers_with_late_orders",
     title=f"Suppliers with 2+ late orders (as of {config.AS_OF_DATE})",
     sql_file=config.QUERIES_DIR / "02_suppliers_with_late_orders.sql",
     params={"as_of_date": config.AS_OF_DATE},

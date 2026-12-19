@@ -1,6 +1,8 @@
 """Usage: python -m supplier_sql [--data FILE] [--db FILE] [--output FILE]"""
 
 import argparse
+import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -28,9 +30,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
+    try:
+        dataset = JsonDataSource(args.data).read()
+    except FileNotFoundError:
+        return fail(f"data file not found: {args.data}")
+    except json.JSONDecodeError as error:
+        return fail(f"{args.data} is not valid JSON ({error})")
+    except (KeyError, TypeError, ValueError) as error:
+        return fail(f"{args.data} has an unexpected structure ({error!r})")
+
     with open_connection(args.db) as connection:
         execute_script(connection, config.SCHEMA_FILE)
-        SqliteDataLoader(connection).load(JsonDataSource(args.data).read())
+        try:
+            SqliteDataLoader(connection).load(dataset)
+        except sqlite3.IntegrityError as error:
+            return fail(f"invalid data, nothing was loaded ({error})")
         if args.with_scale_indexes:
             execute_script(connection, config.SCALE_INDEXES_FILE)
 
@@ -42,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.output:
         args.output.write_text("# Part 1 — Query results\n\n" + report, encoding="utf-8")
     return 0
+
+
+def fail(message: str) -> int:
+    print(f"Error: {message}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

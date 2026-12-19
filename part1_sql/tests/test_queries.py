@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from supplier_sql import config
 from supplier_sql.data_source import JsonDataSource
-from supplier_sql.database import execute_script
+from supplier_sql.database import connect, execute_script
 from supplier_sql.loader import SqliteDataLoader
 from supplier_sql.models import Dataset, Order, Supplier
 from supplier_sql.queries import (
@@ -16,24 +16,22 @@ from supplier_sql.queries import (
 )
 
 
-def make_connection(dataset: Dataset) -> sqlite3.Connection:
-    connection = sqlite3.connect(":memory:")
-    connection.execute("PRAGMA foreign_keys = ON;")
-    execute_script(connection, config.SCHEMA_FILE)
-    SqliteDataLoader(connection).load(dataset)
-    return connection
-
-
 def order(id_: int, supplier_id: int, status: str, order_date: str, due_date: str,
           delivered_date: str | None = None, amount: int = 100) -> Order:
     return Order(id_, supplier_id, Decimal(amount), status, order_date, due_date, delivered_date)
 
 
 class _DbTestCase(unittest.TestCase):
-    def use(self, dataset: Dataset) -> QueryExecutor:
-        connection = make_connection(dataset)
+    def make_connection(self, dataset: Dataset) -> sqlite3.Connection:
+        """New in-memory DB with the schema and data; closed after the test."""
+        connection = connect()
         self.addCleanup(connection.close)
-        return QueryExecutor(connection)
+        execute_script(connection, config.SCHEMA_FILE)
+        SqliteDataLoader(connection).load(dataset)
+        return connection
+
+    def use(self, dataset: Dataset) -> QueryExecutor:
+        return QueryExecutor(self.make_connection(dataset))
 
 
 class AcceptanceTests(_DbTestCase):
@@ -128,8 +126,7 @@ class LateOrdersRules(_DbTestCase):
 class SchemaConstraints(_DbTestCase):
 
     def test_invalid_rows_are_rejected_and_load_is_atomic(self) -> None:
-        connection = make_connection(Dataset([Supplier(1, "S")], []))
-        self.addCleanup(connection.close)
+        connection = self.make_connection(Dataset([Supplier(1, "S")], []))
         bad = Dataset(
             [Supplier(2, "T")],
             [order(1, 1, "shipped", "2026-01-01", "2026-01-10")],  # invalid status
@@ -142,14 +139,14 @@ class SchemaConstraints(_DbTestCase):
 
     def test_delivered_before_order_date_is_rejected(self) -> None:
         with self.assertRaises(sqlite3.IntegrityError):
-            make_connection(Dataset(
+            self.make_connection(Dataset(
                 [Supplier(1, "S")],
                 [order(1, 1, "delivered", "2026-05-10", "2026-05-20", "2026-05-01")],
             ))
 
     def test_unknown_supplier_is_rejected(self) -> None:
         with self.assertRaises(sqlite3.IntegrityError):
-            make_connection(Dataset([], [order(1, 99, "open", "2026-01-01", "2026-01-10")]))
+            self.make_connection(Dataset([], [order(1, 99, "open", "2026-01-01", "2026-01-10")]))
 
 
 if __name__ == "__main__":

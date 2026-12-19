@@ -22,17 +22,18 @@ python -m unittest discover -s tests -t . -v    # run the tests
 
 ### Files
 
-- `sql/schema.sql`: the tables and constraints.
+- [`sql/schema.sql`](part1_sql/sql/schema.sql): the tables and constraints.
 - [`sql/queries/`](part1_sql/sql/queries/): the two queries.
-- `supplier_sql/`: Python code that loads the JSON into SQLite and runs the queries.
-- `tests/`: the tests.
+- [`supplier_sql/`](part1_sql/supplier_sql/): Python code that loads the JSON into SQLite and runs the queries.
+- [`tests/`](part1_sql/tests/): the tests.
 - [`RESULTS.md`](part1_sql/RESULTS.md): the query results.
 
 ### Assumptions
 
+- Query 1: "opened in 2026" is decided by `order_date`, not by the due or delivery date.
 - Delivered on the due date counts as on time.
 - An open order due exactly on 2026-12-01 is not late yet.
-- "Opened in 2026" is decided by `order_date`.
+- Days late for an open, overdue order = 2026-12-01 minus the due date.
 
 ### Indexes for 10M rows
 
