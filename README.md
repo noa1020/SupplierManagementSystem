@@ -79,6 +79,39 @@ When the filter changes, the previous request is cancelled and its late response
 
 The answers are in [`part4_backend/answers.md`](part4_backend/answers.md).
 
+## Part 5 — Python
+
+Python 3.10+, standard library only.
+
+```bash
+cd part5_python
+python -m delivery_report                      # print the report for the delivery_log in task_data.json
+python -m delivery_report --output RESULTS.md  # also save it as Markdown
+python -m unittest discover -s tests -t . -v   # tests
+```
+
+`build_delivery_report(delivery_log)` returns the per-supplier stats (lowest on-time rate first), the number of records not delivered yet, and the rejected records with a reason for each. Validation is in [`validation.py`](part5_python/delivery_report/validation.py) and the calculation in [`report.py`](part5_python/delivery_report/report.py). The results are in [`RESULTS.md`](part5_python/RESULTS.md).
+
+**Data problems and what I did with each**
+
+| Problem in the log | Example | Decision |
+| --- | --- | --- |
+| Supplier name differs in case or spaces | `alpha components `, `BETA LOGISTICS` | Same supplier. Names are trimmed and compared case-insensitively; the report shows the most common spelling. |
+| Missing supplier | D10 | Rejected. The delivery can't be attributed to anyone. |
+| Date not in `YYYY-MM-DD` | D13 `15/08/2026` | Rejected, as the task requires. The check is strict: `2026-8-15` or `20260815` are rejected too. |
+| Date in the right format that doesn't exist | D08 `2026-06-31` | Rejected. |
+| Exact duplicate | D05 twice | Counted once; the copy is listed as rejected. |
+| Same id, different content | — | All copies are rejected, because there's no way to know which is right. |
+| No delivery date | D12 | Not delivered yet: counted in "not delivered yet" and left out of the rate. Its other fields are still validated. |
+
+**Other assumptions**
+- Delivering on the due date counts as on time, as the task says.
+- A record with several problems is rejected for the first one found.
+- A supplier whose records are all undelivered has no rate, so it isn't listed.
+- The percentage is rounded to one decimal; sorting uses the exact rate, then the name.
+
+16 tests: the provided data checked record by record, plus the on-time boundary, pending records, name variants, every invalid date form, and duplicates.
+
 ## Use of AI
 
 I wrote this with Claude as a coding assistant. To check its output I:
@@ -86,6 +119,7 @@ I wrote this with Claude as a coding assistant. To check its output I:
 - looked at the query plans
 - called the running API with `curl`
 - opened the React page against the real API, including with the API turned off
+- classified each `delivery_log` record by hand and turned that into the Part 5 acceptance test
 
 Things that checking caught and that I fixed:
 - **Query 2** first used `WHERE … OR …`. The query plan showed it ignored the indexes, so I split it into a `UNION ALL`.
