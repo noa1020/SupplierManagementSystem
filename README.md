@@ -72,14 +72,93 @@ Timings are only meaningful on a large table. The sample data has just 12 orders
 
 ---
 
+## Part 2 — REST API (C# / ASP.NET Core 8)
+
+### How to run
+
+Requires the .NET 8 SDK or newer.
+
+```bash
+cd part2_api
+dotnet run --project src/SupplierOrders.Api --launch-profile http   # http://localhost:5080/swagger
+dotnet test                                                         # run the tests
+```
+
+On startup the API creates an in-memory SQLite database and loads `suppliers` and `orders` from `task_data.json`. Restarting the API resets the data.
+
+### Endpoints
+
+**`GET /api/orders?status=open&supplier_id=1&page=1&page_size=20`**
+
+All parameters are optional:
+
+| Parameter | Allowed values | Default |
+| --- | --- | --- |
+| `status` | `open`, `delivered`, `cancelled` | no filter |
+| `supplier_id` | a positive number | no filter |
+| `page` | 1 or greater | 1 |
+| `page_size` | 1–100 | 20 |
+
+The response has `items` (each order includes `supplier_name`), plus `page`, `page_size`, `total_count` and `total_pages`. Orders are sorted by `id`.
+
+**`POST /api/orders/{id}/deliver`** with body `{ "delivered_date": "2026-11-25" }`
+
+| Case | Response |
+| --- | --- |
+| Order delivered | `200` with the updated order |
+| Missing body, missing date, or a date not in `YYYY-MM-DD` | `400` |
+| Delivery date before the order date | `400` |
+| Order does not exist | `404` |
+| Order is not `open` (delivered or cancelled), or was changed by a concurrent request | `409` |
+
+Every error, including unknown routes (404) and wrong methods (405), returns `application/problem+json` (RFC 7807), with a readable message in `detail` or `errors`. Error tests check the status code, the format and the message.
+
+### Structure
+
+- `Controllers/OrdersController.cs`: HTTP only. It binds and validates input and maps results to status codes.
+- `Services/OrderService.cs`: queries and updates orders through EF Core.
+- `Domain/Order.cs`: the delivery rules, in `Order.Deliver()`.
+- `Contracts/`: request and response types.
+- `Infrastructure/`: the database context and loading of `task_data.json`.
+
+### Decisions
+
+- **No exceptions for expected failures.** `Deliver()` returns an `Error`, and the controller maps it: `NotFound` → 404, `Conflict` → 409, `Validation` → 400.
+- **409 for a non-open order.** The request itself is valid; it conflicts with the order's current state.
+- **Two simultaneous deliveries of the same order.** `status` is a concurrency token, so the second request gets `409` instead of silently overwriting the first.
+- **`supplier_name` is fetched with a JOIN in the same query.** The list costs 2 SQL queries, a count and a page, whatever the page size, with no N+1.
+- **`status` is checked against the three names.** If it were bound directly as an enum, ASP.NET would also accept numbers such as `status=1`.
+- **Dates must be exactly `YYYY-MM-DD`.** A custom JSON converter rejects formats like `25/11/2026` and invalid dates like `2026-02-30`.
+- **A delivery date later than "today" is allowed.** The task doesn't forbid it.
+- **An unknown `supplier_id` returns an empty list,** not 404, because it is a filter.
+
+### Tests
+
+21 tests in `tests/SupplierOrders.Api.Tests`. They are end-to-end over HTTP with `WebApplicationFactory`, and each test gets its own fresh database:
+- filtering by status and supplier, and paging
+- invalid query parameters → 400, with the error on the right field
+- a page beyond the last → empty `items`
+- delivering an open order
+- delivering a non-open order → 409
+- a delivery date before the order date → 400
+- an unknown order → 404
+- a missing or malformed date, or a non-numeric id → 400
+- an unknown route → 404 ProblemDetails
+- two concurrent deliveries → only the first is saved
+
+---
+
 ## AI usage
 
-Part 1 was written with Claude. I verified it by:
+Parts 1–2 were written with Claude. I verified them by:
 - calculating the expected results by hand
 - writing a test for each rule
 - checking the query plans with `EXPLAIN QUERY PLAN`
+- calling the running API with `curl` and reading the actual responses
 
-**Something I fixed:** query 2 originally used `OR`. The query plan showed it did a full scan and ignored the indexes, so I rewrote it as `UNION ALL`.
+**Something I fixed:**
+- **Part 1:** query 2 originally used `OR`. The query plan showed it did a full scan and ignored the indexes, so I rewrote it as `UNION ALL`.
+- **Part 2:** all tests passed, but calling the API by hand showed two problems. `status=1` was accepted, and a bad date returned an unclear .NET error. I fixed both and added tests for them.
 
 ## What I would improve with another day
 
