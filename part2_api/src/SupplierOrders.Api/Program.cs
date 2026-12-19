@@ -10,12 +10,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddControllers(options =>
     {
-        // Validation errors use the JSON names (delivered_date), not the C# names.
+        // Validation errors use the JSON names (delivered_date).
         options.ModelMetadataDetailsProviders.Add(
             new SystemTextJsonValidationMetadataProvider(JsonNamingPolicy.SnakeCaseLower));
-        // Report only the real problem when the body can't be parsed, not an extra "request is required".
+        // Invalid JSON shouldn't also produce a "request is required" error.
         options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
-        // The error is already keyed by the parameter name (e.g. "page"); don't repeat the C# name.
         options.ModelBindingMessageProvider.SetAttemptedValueIsInvalidAccessor(
             (value, _) => $"'{value}' is not a valid value.");
     })
@@ -41,8 +40,8 @@ var app = builder.Build();
 
 await app.InitializeOrdersDatabaseAsync();
 
-app.UseExceptionHandler();   // first: unexpected errors -> 500 ProblemDetails, no stack trace
-app.UseStatusCodePages();    // empty 404/405/415 responses also get a ProblemDetails body
+app.UseExceptionHandler();   // 500 as ProblemDetails, without a stack trace
+app.UseStatusCodePages();    // ProblemDetails body for empty 404/405 responses
 
 if (app.Environment.IsDevelopment())
 {
@@ -54,4 +53,4 @@ app.MapControllers();
 
 app.Run();
 
-public partial class Program;   // exposed for WebApplicationFactory in tests
+public partial class Program;   // for WebApplicationFactory in the tests

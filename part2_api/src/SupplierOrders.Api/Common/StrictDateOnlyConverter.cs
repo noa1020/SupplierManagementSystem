@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace SupplierOrders.Api.Common;
 
-/// <summary>Reads and writes dates strictly as YYYY-MM-DD, with a clear error otherwise.</summary>
+/// <summary>Accepts only YYYY-MM-DD dates.</summary>
 public sealed class StrictDateOnlyConverter : JsonConverter<DateOnly>
 {
     private const string Format = "yyyy-MM-dd";

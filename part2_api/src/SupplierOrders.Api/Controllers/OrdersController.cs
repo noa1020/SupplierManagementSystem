@@ -18,7 +18,7 @@ public sealed class OrdersController(IOrderService orders) : ControllerBase
         => Ok(await orders.GetOrdersAsync(query, ct));
 
     /// <summary>Marks an open order as delivered on the given date.</summary>
-    // No ":int" route constraint: a non-numeric id gets a 400 with a message instead of an empty 404.
+    // No :int constraint, so "abc" gets a 400 with a message instead of an empty 404.
     [HttpPost("{id}/deliver")]
     [ProducesResponseType<OrderDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -27,7 +27,7 @@ public sealed class OrdersController(IOrderService orders) : ControllerBase
     public async Task<ActionResult<OrderDto>> Deliver(
         int id, DeliverOrderRequest request, CancellationToken ct)
     {
-        // [ApiController] has already returned 400 if delivered_date is missing or malformed.
+        // [ApiController] already returned 400 if delivered_date was missing or invalid.
         var result = await orders.DeliverAsync(id, request.DeliveredDate!.Value, ct);
         return result.IsSuccess ? Ok(result.Value) : ToProblem(result.Error!);
     }

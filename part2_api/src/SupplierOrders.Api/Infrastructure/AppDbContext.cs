@@ -24,7 +24,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             order.Property(o => o.Status).HasConversion(
                 status => status.ToString().ToLowerInvariant(),
                 value => Enum.Parse<OrderStatus>(value, true))
-                // UPDATE ... WHERE Status = <value we read>: a concurrent change makes the update fail.
+                // Saving fails if another request changed the status in the meantime.
                 .IsConcurrencyToken();
             order.HasOne(o => o.Supplier).WithMany().HasForeignKey(o => o.SupplierId);
             order.HasIndex(o => new { o.Status, o.SupplierId });

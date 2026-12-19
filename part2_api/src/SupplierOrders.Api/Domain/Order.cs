@@ -32,7 +32,7 @@ public class Order
     public DateOnly DueDate { get; private set; }
     public DateOnly? DeliveredDate { get; private set; }
 
-    /// <summary>Marks the order as delivered. Returns an error if a business rule is broken.</summary>
+    /// <summary>Returns an error if the order can't be delivered on that date.</summary>
     public Error? Deliver(DateOnly deliveredDate)
     {
         if (Status != OrderStatus.Open)

@@ -8,10 +8,7 @@ using SupplierOrders.Api.Infrastructure;
 
 namespace SupplierOrders.Api.Tests;
 
-/// <summary>
-/// End-to-end tests over HTTP. Each test gets its own in-memory database
-/// seeded from task_data.json, so tests can't affect each other.
-/// </summary>
+// Each test gets its own in-memory database loaded from task_data.json.
 public sealed class OrdersApiTests : IDisposable
 {
     private readonly WebApplicationFactory<Program> _factory;
@@ -30,8 +27,6 @@ public sealed class OrdersApiTests : IDisposable
         _client.Dispose();
         _factory.Dispose();
     }
-
-    // ---- GET /api/orders ----------------------------------------------------
 
     [Fact]
     public async Task GetOrders_FiltersByStatusAndSupplier()
@@ -76,8 +71,6 @@ public sealed class OrdersApiTests : IDisposable
         var errors = (await AssertProblem(response, HttpStatusCode.BadRequest)).GetProperty("errors");
         Assert.True(errors.TryGetProperty(field, out _), $"expected an error for '{field}', got {errors}");
     }
-
-    // ---- POST /api/orders/{id}/deliver --------------------------------------
 
     [Fact]
     public async Task Deliver_OpenOrder_MarksItDelivered()
@@ -170,8 +163,6 @@ public sealed class OrdersApiTests : IDisposable
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db2.SaveChangesAsync());
     }
 
-    // ---- helpers -------------------------------------------------------------
-
     private async Task<JsonElement> GetJson(string url)
     {
         var response = await _client.GetAsync(url);
@@ -185,7 +176,6 @@ public sealed class OrdersApiTests : IDisposable
     private static int[] Ids(JsonElement page) =>
         page.GetProperty("items").EnumerateArray().Select(o => o.GetProperty("id").GetInt32()).ToArray();
 
-    /// <summary>Asserts a ProblemDetails response with the expected status and returns its body.</summary>
     private static async Task<JsonElement> AssertProblem(HttpResponseMessage response, HttpStatusCode expected)
     {
         Assert.Equal(expected, response.StatusCode);

@@ -9,15 +9,14 @@ public static class DatabaseSetup
 {
     public static IServiceCollection AddOrdersDatabase(this IServiceCollection services)
     {
-        // An in-memory SQLite database exists only while a connection to it is open,
-        // so one connection is kept open for the lifetime of the app.
+        // An in-memory SQLite database only lives while a connection is open, so keep one open.
         services.AddSingleton(sp => OpenConnection(sp.GetRequiredService<IConfiguration>()));
         services.AddDbContext<AppDbContext>((sp, options) =>
             options.UseSqlite(sp.GetRequiredService<IConfiguration>().GetConnectionString("Orders")));
         return services;
     }
 
-    /// <summary>Creates the schema and loads suppliers and orders from task_data.json.</summary>
+    /// <summary>Creates the tables and loads task_data.json.</summary>
     public static async Task InitializeOrdersDatabaseAsync(this WebApplication app)
     {
         app.Services.GetRequiredService<SqliteConnection>();

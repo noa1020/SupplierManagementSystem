@@ -14,7 +14,7 @@ public sealed record Error(ErrorType Type, string Message)
     public static Error Conflict(string message) => new(ErrorType.Conflict, message);
 }
 
-/// <summary>Success value or a business error, so expected failures don't need exceptions.</summary>
+/// <summary>Either a value or an expected error, so normal failures don't need exceptions.</summary>
 public sealed class Result<T>
 {
     private Result(T? value, Error? error) => (Value, Error) = (value, error);

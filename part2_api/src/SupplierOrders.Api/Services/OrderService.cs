@@ -24,15 +24,15 @@ public sealed class OrderService(AppDbContext db, ILogger<OrderService> logger) 
 
         var totalCount = await orders.CountAsync(ct);
 
-        // long: (page - 1) * page_size can overflow int for very large page numbers.
+        // long, because a huge page number would overflow int.
         var offset = (long)(query.Page - 1) * query.PageSize;
         List<OrderDto> items = offset >= totalCount
             ? []
             : await orders
-                .OrderBy(o => o.Id)                   // stable order for paging
+                .OrderBy(o => o.Id)
                 .Skip((int)offset)
                 .Take(query.PageSize)
-                .Select(OrderDto.Projection)          // supplier name via JOIN, no N+1
+                .Select(OrderDto.Projection)          // JOIN for the supplier name, no N+1
                 .ToListAsync(ct);
 
         return new PagedResult<OrderDto>(items, query.Page, query.PageSize, totalCount);
@@ -56,7 +56,7 @@ public sealed class OrderService(AppDbContext db, ILogger<OrderService> logger) 
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Another request changed the order's status after we read it (see AppDbContext).
+            // Someone else delivered or changed it after we read it.
             return Error.Conflict($"Order {orderId} was modified by another request. Reload it and try again.");
         }
 

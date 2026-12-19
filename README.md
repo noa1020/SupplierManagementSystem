@@ -1,165 +1,96 @@
 # Supplier Management System
 
-Solution to the *Full-Stack & AI* home assignment.
+My solution to the Full-Stack & AI home assignment.
 
-All date calculations use **2026-12-01** as "today", as the task specifies.
-
----
+Throughout, "today" is **2026-12-01**, as the task says.
 
 ## Part 1 — SQL
 
-### How to run
-
-Requires Python 3.10+ and nothing else (standard library only). By default the script reads `task_data.json` from the repository root.
+Python 3.10+, standard library only.
 
 ```bash
 cd part1_sql
-python -m supplier_sql                          # load the data, run both queries, print the results
-python -m supplier_sql --data path/to/file.json # use a different data file
-python -m supplier_sql --output RESULTS.md      # also save the results to a file
-python -m unittest discover -s tests -t . -v    # run the tests
+python -m supplier_sql                         # load task_data.json into SQLite and print both query results
+python -m unittest discover -s tests -t . -v   # tests
 ```
 
-### Files
+The queries are in [`sql/queries/`](part1_sql/sql/queries/) and the results are in [`RESULTS.md`](part1_sql/RESULTS.md).
 
-- [`sql/schema.sql`](part1_sql/sql/schema.sql): the tables and constraints.
-- [`sql/queries/`](part1_sql/sql/queries/): the two queries.
-- [`supplier_sql/`](part1_sql/supplier_sql/): Python code that loads the JSON into SQLite and runs the queries.
-- [`tests/`](part1_sql/tests/): the tests.
-- [`RESULTS.md`](part1_sql/RESULTS.md): the query results.
+**Assumptions**
+- "Opened in 2026" means `order_date` is in 2026.
+- Delivering on the due date counts as on time.
+- An open order due exactly on 2026-12-01 isn't late yet.
+- For an open late order, days late = 2026-12-01 minus the due date.
 
-### Assumptions
+**Indexes for 10M rows** (DDL in [`indexes_at_scale.sql`](part1_sql/sql/indexes_at_scale.sql))
+- `(supplier_id, order_date, status, amount)` for query 1. It starts with the join column, then the date range, and covers the columns the query reads, so the table itself is never touched.
+- `(due_date, supplier_id) WHERE status = 'open'` for open overdue orders. It's a partial index and stays small, because most orders are history.
+- `(supplier_id, due_date, delivered_date) WHERE status = 'delivered' AND delivered_date > due_date` for late deliveries. A regular index can't filter on one column compared to another, but a partial index can.
+- I wouldn't index `status` on its own: with only 3 values it doesn't narrow anything down.
 
-- Query 1: "opened in 2026" is decided by `order_date`, not by the due or delivery date.
-- Delivered on the due date counts as on time.
-- An open order due exactly on 2026-12-01 is not late yet.
-- Days late for an open, overdue order = 2026-12-01 minus the due date.
+I checked this on 200k generated orders with a throwaway script. Query 1 went from 117 ms to 7 ms, and query 2 from 88 ms to 33 ms. To see the plans yourself, run `python -m supplier_sql --db suppliers.db --with-scale-indexes`, open the file in any SQLite client and run `EXPLAIN QUERY PLAN` on a query.
 
-### Indexes for 10M rows
+## Part 2 — REST API (ASP.NET Core 8)
 
-The index definitions are in [`sql/indexes_at_scale.sql`](part1_sql/sql/indexes_at_scale.sql).
-
-- **Query 1:** `(supplier_id, order_date, status, amount)`. The index starts with the join column and then the date range. It also holds `status` and `amount`, so the query is answered from the index without reading the table.
-- **Query 2, open overdue orders:** `(due_date, supplier_id) WHERE status = 'open'`. This partial index contains only open orders, so it stays small.
-- **Query 2, delivered late:** `(supplier_id, due_date, delivered_date) WHERE status = 'delivered' AND delivered_date > due_date`. A regular index cannot filter by comparing two columns. A partial index stores only the late rows.
-- **Not indexed:** `status` alone. It has only 3 values, so an index on it doesn't help.
-
-I measured this with a one-off script (not included) on 200k randomly generated orders. Query 1 went from 117 ms to 7 ms, and Query 2 from 88 ms to 33 ms.
-
-To check that the indexes are used:
-
-1. Create a database file with the indexes:
-   ```bash
-   cd part1_sql
-   python -m supplier_sql --db suppliers.db --with-scale-indexes
-   ```
-2. Open `suppliers.db` in any SQLite client (for example, the `sqlite3` command line or DB Browser for SQLite).
-3. Run `EXPLAIN QUERY PLAN` followed by the query.
-4. The plan should name the new indexes, for example `USING COVERING INDEX idx_orders_supplier_orderdate_cover`.
-
-Timings are only meaningful on a large table. The sample data has just 12 orders.
-
-### Tests
-
-11 tests:
-- Both queries against `task_data.json`, with expected results I calculated by hand.
-- Edge cases:
-  - a supplier with no orders
-  - cancelled orders and orders outside 2026
-  - an order due exactly on 2026-12-01
-  - a supplier with only one late order
-- Schema checks: invalid rows are rejected.
-
----
-
-## Part 2 — REST API (C# / ASP.NET Core 8)
-
-### How to run
-
-Requires the .NET 8 SDK or newer.
+.NET 8 SDK or newer.
 
 ```bash
 cd part2_api
 dotnet run --project src/SupplierOrders.Api --launch-profile http   # http://localhost:5080/swagger
-dotnet test                                                         # run the tests
+dotnet test
 ```
 
-On startup the API creates an in-memory SQLite database and loads `suppliers` and `orders` from `task_data.json`. Restarting the API resets the data.
+On startup the API loads `task_data.json` into an in-memory SQLite database, so a restart resets the data.
 
-### Endpoints
+- `GET /api/orders` takes optional `status`, `supplier_id`, `page` (default 1) and `page_size` (default 20, max 100).
+- `POST /api/orders/{id}/deliver` takes the body `{ "delivered_date": "YYYY-MM-DD" }`.
 
-**`GET /api/orders?status=open&supplier_id=1&page=1&page_size=20`**
+Every error is returned as ProblemDetails, with a message that names the field:
+- `400` for invalid input, or a delivery date before the order date
+- `404` for an unknown order
+- `409` when the order isn't open
 
-All parameters are optional:
+**Decisions**
+- The delivery rules live in `Order.Deliver()`. The controller only translates the result into an HTTP status.
+- A non-open order returns 409, not 400. The request is fine; the order's state is what conflicts.
+- `status` is a concurrency token. If two requests deliver the same order at once, the second gets 409 instead of overwriting the first.
+- The supplier name comes from a JOIN, so the list always costs 2 queries, with no N+1.
+- `status` is bound as a string. As an enum, ASP.NET would also accept `status=1`.
+- A delivery date in the future is allowed, since the task doesn't forbid it.
 
-| Parameter | Allowed values | Default |
-| --- | --- | --- |
-| `status` | `open`, `delivered`, `cancelled` | no filter |
-| `supplier_id` | a positive number | no filter |
-| `page` | 1 or greater | 1 |
-| `page_size` | 1–100 | 20 |
+21 integration tests run over HTTP, each against its own fresh database.
 
-The response has `items` (each order includes `supplier_name`), plus `page`, `page_size`, `total_count` and `total_pages`. Orders are sorted by `id`.
+## Part 3 — React
 
-**`POST /api/orders/{id}/deliver`** with body `{ "delivered_date": "2026-11-25" }`
+Node.js 20+. Start the API from Part 2 first.
 
-| Case | Response |
-| --- | --- |
-| Order delivered | `200` with the updated order |
-| Missing body, missing date, or a date not in `YYYY-MM-DD` | `400` |
-| Delivery date before the order date | `400` |
-| Order does not exist | `404` |
-| Order is not `open` (delivered or cancelled), or was changed by a concurrent request | `409` |
+```bash
+cd part3_web
+npm install
+npm run dev    # http://localhost:5173
+npm test
+```
 
-Every error, including unknown routes (404) and wrong methods (405), returns `application/problem+json` (RFC 7807), with a readable message in `detail` or `errors`. Error tests check the status code, the format and the message.
+One screen: a table of orders, a status filter and paging. It handles loading, errors (with a Retry button) and empty results. The Vite dev server proxies `/api` to the API, so no CORS setup is needed.
 
-### Structure
+When the filter changes, the previous request is cancelled and its late response is ignored, so it can't overwrite the newer results.
 
-- `Controllers/OrdersController.cs`: HTTP only. It binds and validates input and maps results to status codes.
-- `Services/OrderService.cs`: queries and updates orders through EF Core.
-- `Domain/Order.cs`: the delivery rules, in `Order.Deliver()`.
-- `Contracts/`: request and response types.
-- `Infrastructure/`: the database context and loading of `task_data.json`.
+## Use of AI
 
-### Decisions
+I wrote this with Claude as a coding assistant. To check its output I:
+- worked out the expected query results by hand and turned them into tests
+- looked at the query plans
+- called the running API with `curl`
+- opened the React page against the real API, including with the API turned off
 
-- **No exceptions for expected failures.** `Deliver()` returns an `Error`, and the controller maps it: `NotFound` → 404, `Conflict` → 409, `Validation` → 400.
-- **409 for a non-open order.** The request itself is valid; it conflicts with the order's current state.
-- **Two simultaneous deliveries of the same order.** `status` is a concurrency token, so the second request gets `409` instead of silently overwriting the first.
-- **`supplier_name` is fetched with a JOIN in the same query.** The list costs 2 SQL queries, a count and a page, whatever the page size, with no N+1.
-- **`status` is checked against the three names.** If it were bound directly as an enum, ASP.NET would also accept numbers such as `status=1`.
-- **Dates must be exactly `YYYY-MM-DD`.** A custom JSON converter rejects formats like `25/11/2026` and invalid dates like `2026-02-30`.
-- **A delivery date later than "today" is allowed.** The task doesn't forbid it.
-- **An unknown `supplier_id` returns an empty list,** not 404, because it is a filter.
+Things that checking caught and that I fixed:
+- **Query 2** first used `WHERE … OR …`. The query plan showed it ignored the indexes, so I split it into a `UNION ALL`.
+- **The API** passed all its tests but still accepted `status=1`, and returned an unreadable .NET error for a bad date. I found both by calling it by hand, then added tests.
+- **The React page** could show stale results if an old request finished after a newer one. I wrote a failing test first, then fixed it.
+- With the API down, **the page** said "HTTP 502" instead of a clear message, because the dev proxy returns 502 rather than a network error. My mocked tests hadn't caught this.
 
-### Tests
+## With another day
 
-21 tests in `tests/SupplierOrders.Api.Tests`. They are end-to-end over HTTP with `WebApplicationFactory`, and each test gets its own fresh database:
-- filtering by status and supplier, and paging
-- invalid query parameters → 400, with the error on the right field
-- a page beyond the last → empty `items`
-- delivering an open order
-- delivering a non-open order → 409
-- a delivery date before the order date → 400
-- an unknown order → 404
-- a missing or malformed date, or a non-numeric id → 400
-- an unknown route → 404 ProblemDetails
-- two concurrent deliveries → only the first is saved
-
----
-
-## AI usage
-
-Parts 1–2 were written with Claude. I verified them by:
-- calculating the expected results by hand
-- writing a test for each rule
-- checking the query plans with `EXPLAIN QUERY PLAN`
-- calling the running API with `curl` and reading the actual responses
-
-**Something I fixed:**
-- **Part 1:** query 2 originally used `OR`. The query plan showed it did a full scan and ignored the indexes, so I rewrote it as `UNION ALL`.
-- **Part 2:** all tests passed, but calling the API by hand showed two problems. `status=1` was accepted, and a bad date returned an unclear .NET error. I fixed both and added tests for them.
-
-## What I would improve with another day
-
-_(To be completed.)_
+- A file-based database with migrations, instead of reloading the JSON on every start.
+- A browser test (Playwright) that runs the React page against the real API.
+- A CI pipeline that runs all three test suites.

@@ -7,7 +7,7 @@ namespace SupplierOrders.Api.Contracts;
 
 public sealed class OrderQuery
 {
-    // Bound as text so only the documented names are accepted (an enum would also accept "1").
+    // A string, not the enum: an enum would also accept "1".
     [FromQuery(Name = "status")]
     [AllowedValues("open", "delivered", "cancelled", null,
         ErrorMessage = "status must be one of: open, delivered, cancelled.")]
@@ -44,7 +44,7 @@ public sealed record OrderDto(
     DateOnly DueDate,
     DateOnly? DeliveredDate)
 {
-    // One mapping, used both in EF queries (translated to SQL) and in memory.
+    // Shared by EF queries (translated to SQL) and in-memory mapping.
     public static readonly Expression<Func<Order, OrderDto>> Projection = o => new OrderDto(
         o.Id, o.SupplierId, o.Supplier.Name, o.Amount, o.Status, o.OrderDate, o.DueDate, o.DeliveredDate);
 
