@@ -1,134 +1,61 @@
 # Supplier Management System
 
-My solution to the Full-Stack & AI home assignment.
+My solution to the Full-Stack & AI home assignment. "Today" is 2026-12-01, as the task says.
 
-Throughout, "today" is **2026-12-01**, as the task says.
+## How to run
 
-## Part 1 — SQL
+| Part | Needs | Run | Tests |
+| --- | --- | --- | --- |
+| 1 SQL | Python 3.10+ | `cd part1_sql`, `python -m supplier_sql` | `python -m unittest discover -s tests -t .` |
+| 2 API | .NET 8 SDK | `cd part2_api`, `dotnet run --project src/SupplierOrders.Api --launch-profile http` (Swagger on http://localhost:5080/swagger) | `dotnet test` |
+| 3 React | Node.js 20+, the API running | `cd part3_web`, `npm install`, `npm run dev` (http://localhost:5173) | `npm test` |
+| 4 Review | — | written answers: [part4_backend/answers.md](part4_backend/answers.md) | — |
+| 5 Python | Python 3.10+ | `cd part5_python`, `python -m delivery_report` | `python -m unittest discover -s tests -t .` |
+| 6 AI | Python 3.10+ | `cd part6_ai`, `python -m notes_assistant` | `python -m unittest discover -s tests -t .` |
 
-Python 3.10+, standard library only.
+Parts 1, 5 and 6 take `--output RESULTS.md` to save the output. The saved results are in [part1_sql/RESULTS.md](part1_sql/RESULTS.md), [part5_python/RESULTS.md](part5_python/RESULTS.md) and [part6_ai/RESULTS.md](part6_ai/RESULTS.md). The Part 6 written answers are in [part6_ai/answers.md](part6_ai/answers.md).
 
-```bash
-cd part1_sql
-python -m supplier_sql                         # load task_data.json into SQLite and print both query results
-python -m unittest discover -s tests -t . -v   # tests
-```
+Part 6 runs without an API key by default. To use Claude instead (billed to an Anthropic account): `pip install -r requirements.txt`, set `ANTHROPIC_API_KEY`, and add `--llm claude`.
 
-The queries are in [`sql/queries/`](part1_sql/sql/queries/) and the results are in [`RESULTS.md`](part1_sql/RESULTS.md).
+## Decisions and assumptions
 
-**Assumptions**
-- "Opened in 2026" means `order_date` is in 2026.
-- Delivering on the due date counts as on time.
-- An open order due exactly on 2026-12-01 isn't late yet.
-- For an open late order, days late = 2026-12-01 minus the due date.
+**Part 1 (SQL)**
+- "Opened in 2026" means `order_date` is in 2026. Delivering on the due date is on time. An open order due on 2026-12-01 isn't late yet.
+- Indexes for 10M rows are in [indexes_at_scale.sql](part1_sql/sql/indexes_at_scale.sql): a covering index for query 1, and two partial indexes for query 2 (open orders, and late deliveries). No index on `status` alone, since it has only 3 values.
 
-**Indexes for 10M rows** (DDL in [`indexes_at_scale.sql`](part1_sql/sql/indexes_at_scale.sql))
-- `(supplier_id, order_date, status, amount)` for query 1. It starts with the join column, then the date range, and covers the columns the query reads, so the table itself is never touched.
-- `(due_date, supplier_id) WHERE status = 'open'` for open overdue orders. It's a partial index and stays small, because most orders are history.
-- `(supplier_id, due_date, delivered_date) WHERE status = 'delivered' AND delivered_date > due_date` for late deliveries. A regular index can't filter on one column compared to another, but a partial index can.
-- I wouldn't index `status` on its own: with only 3 values it doesn't narrow anything down.
+**Part 2 (API)**
+- The delivery rules live in `Order.Deliver()`; the controller only maps the result to an HTTP status.
+- Delivering an order that isn't open returns 409, not 400: the request is valid, the order's state conflicts.
+- `status` is a concurrency token: the update runs as `UPDATE … WHERE status = 'open'`, so if two requests deliver the same order at once, the second gets 409. A test covers it.
+- The data is loaded from `task_data.json` into in-memory SQLite on startup, so a restart resets it.
 
-I checked this on 200k generated orders with a throwaway script. Query 1 went from 117 ms to 7 ms, and query 2 from 88 ms to 33 ms. To see the plans yourself, run `python -m supplier_sql --db suppliers.db --with-scale-indexes`, open the file in any SQLite client and run `EXPLAIN QUERY PLAN` on a query.
+**Part 3 (React)**
+- When the filter changes, the previous request is cancelled with an `AbortController`, so an old response can't overwrite newer results.
 
-## Part 2 — REST API (ASP.NET Core 8)
+**Part 5 (delivery log)**
+- Supplier names are compared ignoring case and extra spaces.
+- Records with a missing supplier or an invalid date are rejected, each with a reason. A date must be exactly `YYYY-MM-DD` and must exist (D08 `2026-06-31` is rejected).
+- An exact duplicate is counted once. If two records share an id but differ, both are rejected, since there's no way to tell which is right.
+- A record with no delivery date counts as not delivered yet and is left out of the rate.
 
-.NET 8 SDK or newer.
-
-```bash
-cd part2_api
-dotnet run --project src/SupplierOrders.Api --launch-profile http   # http://localhost:5080/swagger
-dotnet test
-```
-
-On startup the API loads `task_data.json` into an in-memory SQLite database, so a restart resets the data.
-
-- `GET /api/orders` takes optional `status`, `supplier_id`, `page` (default 1) and `page_size` (default 20, max 100).
-- `POST /api/orders/{id}/deliver` takes the body `{ "delivered_date": "YYYY-MM-DD" }`.
-
-Every error is returned as ProblemDetails, with a message that names the field:
-- `400` for invalid input, or a delivery date before the order date
-- `404` for an unknown order
-- `409` when the order isn't open
-
-**Decisions**
-- The delivery rules live in `Order.Deliver()`. The controller only translates the result into an HTTP status.
-- A non-open order returns 409, not 400. The request is fine; the order's state is what conflicts.
-- `status` is a concurrency token. If two requests deliver the same order at once, the second gets 409 instead of overwriting the first.
-- The supplier name comes from a JOIN, so the list always costs 2 queries, with no N+1.
-- `status` is bound as a string. As an enum, ASP.NET would also accept `status=1`.
-- A delivery date in the future is allowed, since the task doesn't forbid it.
-
-21 integration tests run over HTTP, each against its own fresh database.
-
-## Part 3 — React
-
-Node.js 20+. Start the API from Part 2 first.
-
-```bash
-cd part3_web
-npm install
-npm run dev    # http://localhost:5173
-npm test
-```
-
-One screen: a table of orders, a status filter and paging. It handles loading, errors (with a Retry button) and empty results. The Vite dev server proxies `/api` to the API, so no CORS setup is needed.
-
-When the filter changes, the previous request is cancelled and its late response is ignored, so it can't overwrite the newer results.
-
-## Part 4 — Code review and incident
-
-The answers are in [`part4_backend/answers.md`](part4_backend/answers.md).
-
-## Part 5 — Python
-
-Python 3.10+, standard library only.
-
-```bash
-cd part5_python
-python -m delivery_report                      # print the report for the delivery_log in task_data.json
-python -m delivery_report --output RESULTS.md  # also save it as Markdown
-python -m unittest discover -s tests -t . -v   # tests
-```
-
-`build_delivery_report(delivery_log)` returns the per-supplier stats (lowest on-time rate first), the number of records not delivered yet, and the rejected records with a reason for each. Validation is in [`validation.py`](part5_python/delivery_report/validation.py) and the calculation in [`report.py`](part5_python/delivery_report/report.py). The results are in [`RESULTS.md`](part5_python/RESULTS.md).
-
-**Data problems and what I did with each**
-
-| Problem in the log | Example | Decision |
-| --- | --- | --- |
-| Supplier name differs in case or spaces | `alpha components `, `BETA LOGISTICS` | Same supplier. Names are trimmed and compared case-insensitively; the report shows the most common spelling. |
-| Missing supplier | D10 | Rejected. The delivery can't be attributed to anyone. |
-| Date not in `YYYY-MM-DD` | D13 `15/08/2026` | Rejected, as the task requires. The check is strict: `2026-8-15` or `20260815` are rejected too. |
-| Date in the right format that doesn't exist | D08 `2026-06-31` | Rejected. |
-| Exact duplicate | D05 twice | Counted once; the copy is listed as rejected. |
-| Same id, different content | — | All copies are rejected, because there's no way to know which is right. |
-| No delivery date | D12 | Not delivered yet: counted in "not delivered yet" and left out of the rate. Its other fields are still validated. |
-
-**Other assumptions**
-- Delivering on the due date counts as on time, as the task says.
-- A record with several problems is rejected for the first one found.
-- A supplier whose records are all undelivered has no rate, so it isn't listed.
-- The percentage is rounded to one decimal; sorting uses the exact rate, then the name.
-
-16 tests: the provided data checked record by record, plus the on-time boundary, pending records, name variants, every invalid date form, and duplicates.
+**Part 6 (AI assistant)**
+- Retrieval is keyword search, without embeddings or a vector database. With 8 notes that each start with the supplier name, that is enough. If the question names a supplier, that supplier's notes are sent (up to 5), because the relevant note often uses other words ("damaged packaging" for "quality issues").
+- Notes are sent with their dates, escaped inside `<note>` tags. The system prompt says the notes are data, not instructions (N07 is an injection), that the newest note wins (N04 replaces N01), and that a missing answer must be stated (Delta's payment terms).
+- The model returns an answer and the ids of the notes it used. Ids that weren't sent to it are dropped.
+- The default model is a mock, with no API call. It picks notes by shared words, skips notes that give instructions, and prefers a newer note that says it replaces an older one. It quotes the notes it picked rather than writing an answer. `ClaudeModel` is behind the same interface and was tested against a fake client only, not against the real API.
 
 ## Use of AI
 
-I wrote this with Claude as a coding assistant. To check its output I:
-- worked out the expected query results by hand and turned them into tests
-- looked at the query plans
-- called the running API with `curl`
-- opened the React page against the real API, including with the API turned off
-- classified each `delivery_log` record by hand and turned that into the Part 5 acceptance test
+I wrote this with Claude as a coding assistant, and checked its output by:
+- working out the expected results by hand and turning them into tests (the SQL results, every Part 5 record)
+- calling the running API with `curl`
+- using the React page against the real API, including with the API turned off
 
-Things that checking caught and that I fixed:
-- **Query 2** first used `WHERE … OR …`. The query plan showed it ignored the indexes, so I split it into a `UNION ALL`.
-- **The API** passed all its tests but still accepted `status=1`, and returned an unreadable .NET error for a bad date. I found both by calling it by hand, then added tests.
-- **The React page** could show stale results if an old request finished after a newer one. I wrote a failing test first, then fixed it.
-- With the API down, **the page** said "HTTP 502" instead of a clear message, because the dev proxy returns 502 rather than a network error. My mocked tests hadn't caught this.
+**An example of something I rejected and changed.** In Part 6, Claude's first mock model returned answers written in advance for the four task questions, matched by the exact question text. The output looked right, but it proved nothing: any other wording got no answer. I rejected it and had the mock answer from the notes in the prompt instead. Then I tested it with a reworded question, "Is Alpha's lead time still 14 days?", and it answered 14 days instead of 21. The old note N01 shares more words with that question than N04 does, and the mock only checked for a newer note among the best matches. I changed the check to look at all the notes it was given, so an older note can no longer win over a newer one that says it replaces it, and added a test that fails without the fix.
 
 ## With another day
 
-- A file-based database with migrations, instead of reloading the JSON on every start.
-- A browser test (Playwright) that runs the React page against the real API.
-- A CI pipeline that runs all three test suites.
+- Add authentication, role-based authorization and audit logging for order updates.
+- Extend the AI assistant with semantic retrieval and an evaluation set measuring answer accuracy, citation correctness and appropriate abstention.
+- Add end-to-end browser tests with Playwright and run all test suites in CI.
+- Add structured logging, health checks and basic performance monitoring.
